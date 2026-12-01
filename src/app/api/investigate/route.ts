@@ -1,8 +1,11 @@
 import { NextResponse } from "next/server";
-import { GoogleGenAI } from "@google/genai";
 import { analyzeProject, buildPromptContext } from "@/lib/analysis";
+import { runStructuredGemini } from "@/lib/gemini";
 import { listAllEvidence, listIssues } from "@/lib/issue-store";
 import type { InvestigationReport } from "@/types/citytrace";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 30;
 
 /**
  * AI investigation endpoint.
@@ -91,85 +94,64 @@ export async function POST(request: Request) {
     );
   }
 
-  const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
-  if (!apiKey) {
-    return NextResponse.json(baseline);
-  }
-
   const context = buildPromptContext(projectId, issues, allEvidence);
   if (!context) {
     return NextResponse.json(baseline);
   }
 
-  try {
-    const ai = new GoogleGenAI({ apiKey });
+  const geminiResult = await runStructuredGemini<
+    Omit<InvestigationReport, "caseId" | "source" | "model" | "generatedAt">
+  >({
+    systemInstruction: SYSTEM_INSTRUCTION,
+    input: `Analyse this simulated Dhaka civic infrastructure record and return the structured investigation JSON.\n\n${JSON.stringify(
+      context,
+      null,
+      2
+    )}`,
+    schema: INVESTIGATION_SCHEMA as unknown as Record<string, unknown>,
+  });
 
-    const interaction = await ai.interactions.create({
-      model: "gemini-4-hydrogen",
-      system_instruction: SYSTEM_INSTRUCTION,
-      input: `Analyse this simulated Dhaka civic infrastructure record and return the structured investigation JSON.\n\n${JSON.stringify(
-        context,
-        null,
-        2
-      )}`,
-      store: false,
-      response_format: {
-        type: "text",
-        mime_type: "application/json",
-        schema: INVESTIGATION_SCHEMA,
-      },
-    });
-
-    const rawText = interaction.output_text;
-    if (!rawText) {
-      return NextResponse.json(baseline);
-    }
-
-    const parsed = JSON.parse(rawText) as Omit<
-      InvestigationReport,
-      "caseId" | "source" | "model" | "generatedAt"
-    >;
-
-    if (!parsed.headline || !parsed.executiveSummary || !Array.isArray(parsed.evidenceCitations)) {
-      return NextResponse.json(baseline);
-    }
-
-    const report: InvestigationReport = {
-      caseId: projectId,
-      source: "gemini",
-      model: "gemini-4-hydrogen",
-      generatedAt: new Date().toISOString(),
-      headline: parsed.headline,
-      riskLevel: parsed.riskLevel ?? baseline.riskLevel,
-      confidenceScore: Math.min(
-        96,
-        Math.max(50, Number(parsed.confidenceScore) || baseline.confidenceScore)
-      ),
-      executiveSummary: parsed.executiveSummary,
-      repairHistoryAnalysis: parsed.repairHistoryAnalysis || baseline.repairHistoryAnalysis,
-      delayAnalysis: parsed.delayAnalysis || baseline.delayAnalysis,
-      budgetAnalysis: parsed.budgetAnalysis || baseline.budgetAnalysis,
-      inconsistencies:
-        Array.isArray(parsed.inconsistencies) && parsed.inconsistencies.length > 0
-          ? parsed.inconsistencies
-          : baseline.inconsistencies,
-      evidenceCitations:
-        Array.isArray(parsed.evidenceCitations) && parsed.evidenceCitations.length > 0
-          ? parsed.evidenceCitations
-          : baseline.evidenceCitations,
-      recommendedVerifySteps:
-        Array.isArray(parsed.recommendedVerifySteps) && parsed.recommendedVerifySteps.length > 0
-          ? parsed.recommendedVerifySteps
-          : baseline.recommendedVerifySteps,
-      missingInformation:
-        Array.isArray(parsed.missingInformation) && parsed.missingInformation.length > 0
-          ? parsed.missingInformation
-          : baseline.missingInformation,
-    };
-
-    return NextResponse.json(report);
-  } catch (error) {
-    console.warn("Gemini investigation unavailable, serving rules-engine report:", error);
+  if (!geminiResult) {
     return NextResponse.json(baseline);
   }
+
+  const parsed = geminiResult.data;
+  if (!parsed.headline || !parsed.executiveSummary || !Array.isArray(parsed.evidenceCitations)) {
+    return NextResponse.json(baseline);
+  }
+
+  const report: InvestigationReport = {
+    caseId: projectId,
+    source: "gemini",
+    model: geminiResult.model,
+    generatedAt: new Date().toISOString(),
+    headline: parsed.headline,
+    riskLevel: parsed.riskLevel ?? baseline.riskLevel,
+    confidenceScore: Math.min(
+      96,
+      Math.max(50, Number(parsed.confidenceScore) || baseline.confidenceScore)
+    ),
+    executiveSummary: parsed.executiveSummary,
+    repairHistoryAnalysis: parsed.repairHistoryAnalysis || baseline.repairHistoryAnalysis,
+    delayAnalysis: parsed.delayAnalysis || baseline.delayAnalysis,
+    budgetAnalysis: parsed.budgetAnalysis || baseline.budgetAnalysis,
+    inconsistencies:
+      Array.isArray(parsed.inconsistencies) && parsed.inconsistencies.length > 0
+        ? parsed.inconsistencies
+        : baseline.inconsistencies,
+    evidenceCitations:
+      Array.isArray(parsed.evidenceCitations) && parsed.evidenceCitations.length > 0
+        ? parsed.evidenceCitations
+        : baseline.evidenceCitations,
+    recommendedVerifySteps:
+      Array.isArray(parsed.recommendedVerifySteps) && parsed.recommendedVerifySteps.length > 0
+        ? parsed.recommendedVerifySteps
+        : baseline.recommendedVerifySteps,
+    missingInformation:
+      Array.isArray(parsed.missingInformation) && parsed.missingInformation.length > 0
+        ? parsed.missingInformation
+        : baseline.missingInformation,
+  };
+
+  return NextResponse.json(report);
 }

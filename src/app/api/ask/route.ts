@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
-import { GoogleGenAI } from "@google/genai";
 import { answerQuestion, buildAskDigest, citationsForRefs, type AskAnswer } from "@/lib/ask";
+import { runStructuredGemini } from "@/lib/gemini";
 import { listAllEvidence, listIssues } from "@/lib/issue-store";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 30;
 
 /**
  * Civic Q&A endpoint.
@@ -52,47 +55,28 @@ export async function POST(request: Request) {
   const allEvidence = listAllEvidence();
   const baseline = answerQuestion(question, issues, allEvidence);
 
-  const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
-  if (!apiKey) {
+  const digest = buildAskDigest(issues);
+  const geminiResult = await runStructuredGemini<{
+    answer?: string;
+    recordRefs?: unknown;
+  }>({
+    systemInstruction: SYSTEM_INSTRUCTION,
+    input: `Question: ${question}\n\nDataset:\n${JSON.stringify(digest)}`,
+    schema: ASK_SCHEMA as unknown as Record<string, unknown>,
+  });
+
+  if (!geminiResult?.data?.answer || geminiResult.data.answer.trim().length === 0) {
     return NextResponse.json(baseline);
   }
 
-  try {
-    const ai = new GoogleGenAI({ apiKey });
-    const digest = buildAskDigest(issues);
+  const citations = citationsForRefs(geminiResult.data.recordRefs, issues);
+  const answer: AskAnswer = {
+    question,
+    answer: geminiResult.data.answer.trim(),
+    citations: citations.length > 0 ? citations : baseline.citations,
+    intent: "gemini",
+    source: "gemini",
+  };
 
-    const interaction = await ai.interactions.create({
-      model: "gemini-4-hydrogen",
-      system_instruction: SYSTEM_INSTRUCTION,
-      input: `Question: ${question}\n\nDataset:\n${JSON.stringify(digest)}`,
-      store: false,
-      response_format: {
-        type: "text",
-        mime_type: "application/json",
-        schema: ASK_SCHEMA,
-      },
-    });
-
-    const raw = interaction.output_text;
-    if (!raw) return NextResponse.json(baseline);
-
-    const parsed = JSON.parse(raw) as { answer?: string; recordRefs?: unknown };
-    if (!parsed.answer || parsed.answer.trim().length === 0) {
-      return NextResponse.json(baseline);
-    }
-
-    const citations = citationsForRefs(parsed.recordRefs, issues);
-    const answer: AskAnswer = {
-      question,
-      answer: parsed.answer.trim(),
-      citations: citations.length > 0 ? citations : baseline.citations,
-      intent: "gemini",
-      source: "gemini",
-    };
-
-    return NextResponse.json(answer);
-  } catch (error) {
-    console.warn("Gemini Q&A unavailable, serving rules-engine answer:", error);
-    return NextResponse.json(baseline);
-  }
+  return NextResponse.json(answer);
 }
