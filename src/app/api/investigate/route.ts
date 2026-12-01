@@ -104,11 +104,10 @@ export async function POST(request: Request) {
   >({
     systemInstruction: SYSTEM_INSTRUCTION,
     input: `Analyse this simulated Dhaka civic infrastructure record and return the structured investigation JSON.\n\n${JSON.stringify(
-      context,
-      null,
-      2
+      context
     )}`,
     schema: INVESTIGATION_SCHEMA as unknown as Record<string, unknown>,
+    timeoutMs: 22_000,
   });
 
   if (!geminiResult) {
