@@ -12,14 +12,7 @@ import {
   submitRepairCompletion,
   unconfirmIssue,
 } from "@/lib/issue-store";
-
-const MAX_PHOTO_CHARS = 2_500_000;
-
-function validPhoto(raw: unknown): string | undefined {
-  if (typeof raw !== "string" || raw.length === 0) return undefined;
-  if (!raw.startsWith("data:image/") || raw.length > MAX_PHOTO_CHARS) return undefined;
-  return raw;
-}
+import { photoFromBody } from "@/lib/photos";
 
 export async function PATCH(
   request: Request,
@@ -34,7 +27,7 @@ export async function PATCH(
   }
 
   const { id } = await context.params;
-  if (!findIssue(id)) {
+  if (!(await findIssue(id))) {
     return NextResponse.json({ error: `Unknown issue "${id}".` }, { status: 404 });
   }
 
@@ -51,7 +44,7 @@ export async function PATCH(
     typeof body.expectedVersion === "number" ? body.expectedVersion : undefined;
 
   if (action === "confirm") {
-    const result = confirmIssue(id, user, note);
+    const result = await confirmIssue(id, user, note);
     if (!result) {
       return NextResponse.json({ error: "Could not confirm the issue." }, { status: 500 });
     }
@@ -68,7 +61,7 @@ export async function PATCH(
   }
 
   if (action === "unconfirm") {
-    const updated = unconfirmIssue(id, user);
+    const updated = await unconfirmIssue(id, user);
     if (!updated) {
       return NextResponse.json({ error: "Could not withdraw confirmation." }, { status: 500 });
     }
@@ -76,7 +69,7 @@ export async function PATCH(
   }
 
   if (action === "review") {
-    const result = reviewIssue(id, user, note, expectedVersion);
+    const result = await reviewIssue(id, user, note, expectedVersion);
     if (!result.ok) {
       return NextResponse.json({ error: result.error }, { status: result.status });
     }
@@ -84,7 +77,7 @@ export async function PATCH(
   }
 
   if (action === "start_repair") {
-    const result = startOfficialRepair(id, user, {
+    const result = await startOfficialRepair(id, user, {
       departmentId: typeof body.departmentId === "string" ? body.departmentId : "",
       assignedTeam: typeof body.assignedTeam === "string" ? body.assignedTeam : undefined,
       officialResponse:
@@ -102,7 +95,7 @@ export async function PATCH(
   }
 
   if (action === "extend_deadline") {
-    const result = extendIssueDeadline(id, user, {
+    const result = await extendIssueDeadline(id, user, {
       newDate: typeof body.newDate === "string" ? body.newDate : "",
       reason: typeof body.reason === "string" ? body.reason : "",
       expectedVersion,
@@ -114,7 +107,11 @@ export async function PATCH(
   }
 
   if (action === "submit_repair") {
-    const result = submitRepairCompletion(id, user, {
+    const photo = await photoFromBody(body.photoDataUrl);
+    if ("error" in photo) {
+      return NextResponse.json({ error: photo.error }, { status: photo.status });
+    }
+    const result = await submitRepairCompletion(id, user, {
       resolutionNotes:
         typeof body.resolutionNotes === "string" ? body.resolutionNotes : "",
       completionDate: typeof body.completionDate === "string" ? body.completionDate : "",
@@ -122,7 +119,7 @@ export async function PATCH(
       evidenceTitle: typeof body.evidenceTitle === "string" ? body.evidenceTitle : "",
       evidenceDescription:
         typeof body.evidenceDescription === "string" ? body.evidenceDescription : undefined,
-      photoDataUrl: validPhoto(body.photoDataUrl),
+      photoDataUrl: photo.value,
       expectedVersion,
     });
     if (!result.ok) {
@@ -142,11 +139,15 @@ export async function PATCH(
         { status: 422 }
       );
     }
-    const result = inspectRepairSubmission(id, user, {
+    const photo = await photoFromBody(body.photoDataUrl);
+    if ("error" in photo) {
+      return NextResponse.json({ error: photo.error }, { status: photo.status });
+    }
+    const result = await inspectRepairSubmission(id, user, {
       decision,
       notes: typeof body.notes === "string" ? body.notes : "",
       evidenceTitle: typeof body.evidenceTitle === "string" ? body.evidenceTitle : undefined,
-      photoDataUrl: validPhoto(body.photoDataUrl),
+      photoDataUrl: photo.value,
       expectedVersion,
     });
     if (!result.ok) {
@@ -156,9 +157,13 @@ export async function PATCH(
   }
 
   if (action === "submit_recurrence") {
-    const result = submitRecurrenceRequest(id, user, {
+    const photo = await photoFromBody(body.photoDataUrl);
+    if ("error" in photo) {
+      return NextResponse.json({ error: photo.error }, { status: photo.status });
+    }
+    const result = await submitRecurrenceRequest(id, user, {
       reason: typeof body.reason === "string" ? body.reason : "",
-      photoDataUrl: validPhoto(body.photoDataUrl),
+      photoDataUrl: photo.value,
       expectedVersion,
     });
     if (!result.ok) {
@@ -179,7 +184,7 @@ export async function PATCH(
         { status: 422 }
       );
     }
-    const result = reviewRecurrenceRequest(id, requestId, user, {
+    const result = await reviewRecurrenceRequest(id, requestId, user, {
       decision,
       reviewNotes: typeof body.reviewNotes === "string" ? body.reviewNotes : "",
       expectedVersion,

@@ -55,10 +55,10 @@ export default async function CivicIssuesPage({
   searchParams: Promise<SearchParams>;
 }) {
   const params = await searchParams;
-  const allIssues = listIssues();
+  const allIssues = await listIssues();
   const currentUser = await getCurrentUser();
   const watchlist = currentUser
-    ? getUserWatchlist(currentUser.id)
+    ? await getUserWatchlist(currentUser.id)
     : { issues: [], sectors: [], projects: [] };
 
   const statusParam = asString(params.status);

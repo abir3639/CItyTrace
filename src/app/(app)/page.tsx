@@ -132,11 +132,11 @@ export default async function OverviewPage({
 
   const hasFilters = period !== "all" || Boolean(sectorId) || Boolean(category);
 
-  const allIssues = listIssues();
-  const allEvidence = listAllEvidence();
+  const allIssues = await listIssues();
+  const allEvidence = await listAllEvidence();
   const currentUser = await getCurrentUser();
   const watchlist = currentUser
-    ? getUserWatchlist(currentUser.id)
+    ? await getUserWatchlist(currentUser.id)
     : { issues: [], sectors: [], projects: [] };
   const demoEnabled = isDemoModeEnabled();
 

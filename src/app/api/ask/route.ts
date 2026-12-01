@@ -51,8 +51,8 @@ export async function POST(request: Request) {
     );
   }
 
-  const issues = listIssues();
-  const allEvidence = listAllEvidence();
+  const issues = await listIssues();
+  const allEvidence = await listAllEvidence();
   const baseline = answerQuestion(question, issues, allEvidence);
 
   const digest = buildAskDigest(issues);
