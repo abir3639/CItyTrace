@@ -5,89 +5,20 @@ import Link from "next/link";
 import {
   AlertCircle,
   ArrowRight,
-  Building2,
+  CheckCircle2,
   Eye,
   EyeOff,
   Loader2,
+  Lock,
+  MailCheck,
   ShieldCheck,
-  Sparkles,
   UserCheck,
-  Users,
 } from "lucide-react";
 import { SECTORS } from "@/data";
 import { safeNextPath } from "@/lib/auth-helpers";
-import { DEPARTMENTS } from "@/lib/departments";
-import type { PublicUser, UserRole } from "@/types/citytrace";
+import type { PublicUser } from "@/types/citytrace";
 import { RolePill, UserAvatar } from "@/components/ui/UserAvatar";
 import SignOutButton from "./SignOutButton";
-
-const ROLE_OPTIONS: {
-  value: UserRole;
-  title: string;
-  subtitle: string;
-  icon: typeof Users;
-}[] = [
-  {
-    value: "citizen",
-    title: "Citizen",
-    subtitle: "File reports & verify local issues",
-    icon: Users,
-  },
-  {
-    value: "verifier",
-    title: "Civic Verifier",
-    subtitle: "Inspect evidence & confirm repairs",
-    icon: ShieldCheck,
-  },
-  {
-    value: "official",
-    title: "Municipal Official",
-    subtitle: "Respond & update work status",
-    icon: Building2,
-  },
-];
-
-const DEMO_ACCOUNTS: {
-  email: string;
-  name: string;
-  initials: string;
-  color: string;
-  role: UserRole;
-  sectorLabel: string;
-}[] = [
-  {
-    email: "farhana@citytrace.demo",
-    name: "Farhana Rahman",
-    initials: "FR",
-    color: "#007AFF",
-    role: "citizen",
-    sectorLabel: "S04 · Citizen",
-  },
-  {
-    email: "nusrat@citytrace.demo",
-    name: "Nusrat Jahan",
-    initials: "NJ",
-    color: "#AF52DE",
-    role: "verifier",
-    sectorLabel: "S06 · Verifier",
-  },
-  {
-    email: "mahmudul@citytrace.demo",
-    name: "Engr. Mahmudul Hasan",
-    initials: "MH",
-    color: "#FF9500",
-    role: "official",
-    sectorLabel: "Roads & Safety",
-  },
-  {
-    email: "rafiqul@citytrace.demo",
-    name: "Engr. Rafiqul Islam",
-    initials: "RI",
-    color: "#E67E22",
-    role: "official",
-    sectorLabel: "Drainage & Water",
-  },
-];
 
 function passwordStrength(password: string): {
   level: 0 | 1 | 2 | 3;
@@ -96,9 +27,11 @@ function passwordStrength(password: string): {
 } {
   if (!password) return { level: 0, label: "", color: "bg-black/[0.08]" };
   let score = 0;
-  if (password.length >= 6) score += 1;
+  if (password.length >= 8 && /[A-Za-z]/.test(password) && /[0-9]/.test(password)) {
+    score += 1;
+  }
   if (password.length >= 10) score += 1;
-  if (/[A-Z]/.test(password) && /[0-9!@#$%^&*]/.test(password)) score += 1;
+  if (/[^A-Za-z0-9]/.test(password) && /[A-Z]/.test(password)) score += 1;
   if (score <= 1) return { level: 1, label: "Weak", color: "bg-[#FF3B30]" };
   if (score === 2) return { level: 2, label: "Fair", color: "bg-[#FF9500]" };
   return { level: 3, label: "Strong", color: "bg-[#34C759]" };
@@ -107,10 +40,12 @@ function passwordStrength(password: string): {
 export default function AuthForm({
   mode,
   initialNext,
+  initialError,
   currentUser,
 }: {
   mode: "login" | "register";
   initialNext?: string;
+  initialError?: string;
   currentUser: PublicUser | null;
 }) {
   const nextHref = safeNextPath(initialNext, mode === "register" ? "/profile" : "/");
@@ -119,15 +54,23 @@ export default function AuthForm({
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [ward, setWard] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [role, setRole] = useState<UserRole>("citizen");
   const [sectorId, setSectorId] = useState(SECTORS[0].id);
-  const [departmentId, setDepartmentId] = useState(DEPARTMENTS[0].id);
 
   const [submitting, setSubmitting] = useState(false);
-  const [demoBusyEmail, setDemoBusyEmail] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [formError, setFormError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(
+    initialError === "verification_failed"
+      ? "Email verification link is invalid or expired. Try signing in or requesting a new link."
+      : initialError === "auth_unavailable"
+        ? "Authentication service is temporarily unavailable."
+        : null
+  );
+  const [verificationSent, setVerificationSent] = useState<{
+    email: string;
+    message: string;
+  } | null>(null);
 
   if (currentUser) {
     return (
@@ -152,8 +95,8 @@ export default function AuthForm({
         </div>
 
         <p className="mt-5 text-[14px] leading-relaxed text-[#48484A]">
-          Your civic session is active. Every complaint you file, confirmation vote you cast,
-          and status note you submit is attributed to your public identity.
+          Your verified CityTrace session is active. Every complaint you file, site confirmation
+          you record, and audit entry you submit is persisted to your Supabase profile.
         </p>
 
         <div className="mt-6 flex flex-wrap items-center gap-2.5">
@@ -164,6 +107,15 @@ export default function AuthForm({
             <UserCheck className="h-4 w-4" />
             Open My Profile
           </Link>
+          {currentUser.role === "admin" ? (
+            <Link
+              href="/admin"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#FF3B30]/25 bg-[#FF3B30]/[0.08] px-4 py-2.5 text-[13.5px] font-semibold text-[#C9241B] transition-colors hover:bg-[#FF3B30]/[0.14]"
+            >
+              <ShieldCheck className="h-4 w-4" />
+              Admin Console
+            </Link>
+          ) : null}
           <Link
             href="/"
             className="inline-flex items-center gap-1.5 rounded-full border border-black/[0.08] bg-white px-4 py-2.5 text-[13.5px] font-medium text-[#1D1D1F] transition-colors hover:bg-[#F5F5F7]"
@@ -172,6 +124,35 @@ export default function AuthForm({
             <ArrowRight className="h-3.5 w-3.5" />
           </Link>
           <SignOutButton label="Switch account" />
+        </div>
+      </div>
+    );
+  }
+
+  if (verificationSent) {
+    return (
+      <div className="ct-glass ct-fade-up rounded-[28px] p-6 sm:p-8">
+        <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#34C759]/[0.14] text-[#1A7F37]">
+          <MailCheck className="h-6 w-6" />
+        </span>
+        <h1 className="mt-4 text-[22px] font-semibold tracking-[-0.025em] text-[#1D1D1F]">
+          Verify your email address
+        </h1>
+        <p className="mt-2 text-[14px] leading-relaxed text-[#48484A]">
+          {verificationSent.message}
+        </p>
+        <div className="mt-4 rounded-[14px] border border-black/[0.06] bg-[#F5F5F7] px-4 py-3 text-[13px] text-[#48484A]">
+          Confirmation email sent to{" "}
+          <span className="font-semibold text-[#1D1D1F]">{verificationSent.email}</span>.
+          Default role assigned: <span className="font-semibold text-[#0055CC]">Citizen</span>.
+        </div>
+        <div className="mt-6 flex flex-wrap items-center gap-2.5">
+          <Link
+            href={`/login${nextQuery}`}
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#007AFF] px-5 py-2.5 text-[13.5px] font-semibold text-white shadow-xs hover:bg-[#0066D6]"
+          >
+            Continue to Sign in <ArrowRight className="h-4 w-4" />
+          </Link>
         </div>
       </div>
     );
@@ -194,9 +175,8 @@ export default function AuthForm({
               name,
               email,
               password,
-              role,
               sectorId,
-              ...(role === "official" ? { departmentId } : {}),
+              ...(ward.trim() ? { ward: ward.trim() } : {}),
             };
 
       const response = await fetch(endpoint, {
@@ -207,6 +187,8 @@ export default function AuthForm({
 
       const payload = (await response.json()) as {
         user?: PublicUser;
+        requiresEmailVerification?: boolean;
+        message?: string;
         error?: string;
         fields?: Record<string, string>;
       };
@@ -217,34 +199,21 @@ export default function AuthForm({
         return;
       }
 
+      if (mode === "register" && payload.requiresEmailVerification) {
+        setVerificationSent({
+          email: payload.user.email,
+          message:
+            payload.message ??
+            "Check your email inbox and click the confirmation link before signing in.",
+        });
+        return;
+      }
+
       window.location.assign(nextHref);
     } catch (caught) {
       setFormError(caught instanceof Error ? caught.message : "Network error.");
     } finally {
       setSubmitting(false);
-    }
-  };
-
-  const signInDemo = async (demoEmail: string) => {
-    setDemoBusyEmail(demoEmail);
-    setFormError(null);
-    setFieldErrors({});
-    try {
-      const response = await fetch("/api/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: demoEmail, password: "citytrace123" }),
-      });
-      const payload = (await response.json()) as { user?: PublicUser; error?: string };
-      if (!response.ok || !payload.user) {
-        setFormError(payload.error ?? "Demo sign-in failed.");
-        return;
-      }
-      window.location.assign(safeNextPath(initialNext, "/"));
-    } catch (caught) {
-      setFormError(caught instanceof Error ? caught.message : "Network error.");
-    } finally {
-      setDemoBusyEmail(null);
     }
   };
 
@@ -271,8 +240,9 @@ export default function AuthForm({
             Create account
           </Link>
         </div>
-        <span className="hidden text-[11.5px] font-medium text-[#6E6E73] sm:inline">
-          Attributed civic access
+        <span className="hidden items-center gap-1 text-[11.5px] font-medium text-[#6E6E73] sm:inline-flex">
+          <CheckCircle2 className="h-3.5 w-3.5 text-[#34C759]" />
+          Supabase Auth
         </span>
       </div>
 
@@ -282,8 +252,8 @@ export default function AuthForm({
         </h1>
         <p className="mt-1 text-[13.5px] leading-relaxed text-[#6E6E73]">
           {mode === "login"
-            ? "Sign in so your complaints, site confirmations, and timeline updates show under your name."
-            : "Create a public civic identity so every complaint, confirmation vote, and audit entry stays transparent."}
+            ? "Sign in with your verified CityTrace account to file reports, confirm hazards, or review assigned work."
+            : "Every public registration starts as a Citizen account. Verified users can apply for Verifier or Official approval from My Profile."}
         </p>
       </div>
 
@@ -330,19 +300,33 @@ export default function AuthForm({
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <label htmlFor="auth-password" className="text-[12.5px] font-medium text-[#1D1D1F]">
-            Password *
-          </label>
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="auth-password" className="text-[12.5px] font-medium text-[#1D1D1F]">
+              Password *
+            </label>
+            {mode === "login" ? (
+              <Link
+                href="/forgot-password"
+                className="text-[12px] font-medium text-[#007AFF] hover:underline"
+              >
+                Forgot password?
+              </Link>
+            ) : null}
+          </div>
           <div className="relative">
             <input
               id="auth-password"
               type={showPassword ? "text" : "password"}
               required
-              minLength={mode === "register" ? 6 : 1}
+              minLength={mode === "register" ? 8 : 1}
               autoComplete={mode === "login" ? "current-password" : "new-password"}
               value={password}
               onChange={(event) => setPassword(event.target.value)}
-              placeholder={mode === "register" ? "At least 6 characters" : "Enter your password"}
+              placeholder={
+                mode === "register"
+                  ? "At least 8 characters with letters & numbers"
+                  : "Enter your password"
+              }
               className={`${inputClasses} pr-10`}
             />
             <button
@@ -377,40 +361,7 @@ export default function AuthForm({
         </div>
 
         {mode === "register" ? (
-          <>
-            <div className="flex flex-col gap-1.5">
-              <span className="text-[12.5px] font-medium text-[#1D1D1F]">Civic role</span>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                {ROLE_OPTIONS.map((option) => {
-                  const Icon = option.icon;
-                  const active = role === option.value;
-                  return (
-                    <button
-                      key={option.value}
-                      type="button"
-                      onClick={() => setRole(option.value)}
-                      aria-pressed={active}
-                      className={`flex flex-col items-start rounded-[14px] border p-3 text-left transition-all cursor-pointer ${
-                        active
-                          ? "border-[#007AFF] bg-[#007AFF]/[0.08] shadow-[0_2px_10px_-4px_rgba(0,122,255,0.3)]"
-                          : "border-black/[0.07] bg-white/75 hover:border-black/[0.15] hover:bg-white"
-                      }`}
-                    >
-                      <Icon
-                        className={`h-4 w-4 ${active ? "text-[#007AFF]" : "text-[#6E6E73]"}`}
-                      />
-                      <span className="mt-1.5 text-[12.5px] font-semibold text-[#1D1D1F]">
-                        {option.title}
-                      </span>
-                      <span className="mt-0.5 text-[11px] leading-snug text-[#6E6E73]">
-                        {option.subtitle}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="flex flex-col gap-1.5">
               <label htmlFor="auth-sector" className="text-[12.5px] font-medium text-[#1D1D1F]">
                 Home sector
@@ -423,32 +374,26 @@ export default function AuthForm({
               >
                 {SECTORS.map((sector) => (
                   <option key={sector.id} value={sector.id}>
-                    {sector.code} — {sector.name} ({sector.ward})
+                    {sector.code} — {sector.name}
                   </option>
                 ))}
               </select>
             </div>
-
-            {role === "official" ? (
-              <div className="flex flex-col gap-1.5">
-                <label htmlFor="auth-dept" className="text-[12.5px] font-medium text-[#1D1D1F]">
-                  Authorized department
-                </label>
-                <select
-                  id="auth-dept"
-                  value={departmentId}
-                  onChange={(event) => setDepartmentId(event.target.value)}
-                  className={inputClasses}
-                >
-                  {DEPARTMENTS.map((dept) => (
-                    <option key={dept.id} value={dept.id}>
-                      {dept.code} — {dept.shortName}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            ) : null}
-          </>
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="auth-ward" className="text-[12.5px] font-medium text-[#1D1D1F]">
+                Ward (optional)
+              </label>
+              <input
+                id="auth-ward"
+                type="text"
+                maxLength={60}
+                value={ward}
+                onChange={(event) => setWard(event.target.value)}
+                placeholder="e.g. Ward 09"
+                className={inputClasses}
+              />
+            </div>
+          </div>
         ) : null}
 
         {formError ? (
@@ -460,7 +405,7 @@ export default function AuthForm({
 
         <button
           type="submit"
-          disabled={submitting || demoBusyEmail !== null}
+          disabled={submitting}
           className="mt-1 inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#007AFF] px-5 py-2.5 text-[14px] font-semibold text-white shadow-[0_6px_18px_-4px_rgba(0,122,255,0.5)] transition-all hover:bg-[#0066D6] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
         >
           {submitting ? (
@@ -470,65 +415,22 @@ export default function AuthForm({
             </>
           ) : (
             <>
-              {mode === "login" ? "Sign in to CityTrace" : "Create Civic Account"}
+              {mode === "login" ? "Sign in to CityTrace" : "Create Citizen Account"}
               <ArrowRight className="h-4 w-4" />
             </>
           )}
         </button>
       </form>
 
-      {mode === "login" ? (
-        <div className="mt-6 border-t border-black/[0.06] pt-5">
-          <div className="flex items-center justify-between gap-2">
-            <p className="flex items-center gap-1.5 text-[12px] font-semibold text-[#1D1D1F]">
-              <Sparkles className="h-3.5 w-3.5 text-[#007AFF]" />
-              Quick Demo Access
-            </p>
-            <span className="text-[11px] text-[#6E6E73] tabular-nums">
-              Pass: citytrace123
-            </span>
-          </div>
-
-          <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {DEMO_ACCOUNTS.map((demo) => {
-              const busy = demoBusyEmail === demo.email;
-              return (
-                <button
-                  key={demo.email}
-                  type="button"
-                  disabled={submitting || demoBusyEmail !== null}
-                  onClick={() => void signInDemo(demo.email)}
-                  className="group flex items-center gap-2.5 rounded-[14px] border border-black/[0.07] bg-white/85 px-3 py-2.5 text-left transition-all hover:-translate-y-[1px] hover:border-[#007AFF]/30 hover:bg-white hover:shadow-xs disabled:opacity-60 cursor-pointer"
-                >
-                  <UserAvatar
-                    initials={demo.initials}
-                    color={demo.color}
-                    size="sm"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <span className="truncate text-[12.5px] font-semibold text-[#1D1D1F]">
-                        {demo.name}
-                      </span>
-                    </div>
-                    <div className="mt-0.5 flex items-center gap-1.5">
-                      <RolePill role={demo.role} />
-                      <span className="truncate text-[10.5px] text-[#6E6E73]">
-                        {demo.sectorLabel}
-                      </span>
-                    </div>
-                  </div>
-                  {busy ? (
-                    <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#007AFF]" />
-                  ) : (
-                    <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[#86868B] transition-transform group-hover:translate-x-0.5 group-hover:text-[#007AFF]" />
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      ) : null}
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-black/[0.06] pt-4 text-[12px] text-[#6E6E73]">
+        <span>Role elevation happens securely after email verification.</span>
+        <Link
+          href="/admin/login"
+          className="inline-flex items-center gap-1 font-medium text-[#48484A] hover:text-[#1D1D1F]"
+        >
+          <Lock className="h-3 w-3" /> Admin Console Login
+        </Link>
+      </div>
     </div>
   );
 }

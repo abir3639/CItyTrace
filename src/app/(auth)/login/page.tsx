@@ -15,7 +15,15 @@ export default async function LoginPage({
 }) {
   const params = await searchParams;
   const next = typeof params.next === "string" ? params.next : undefined;
+  const err = typeof params.error === "string" ? params.error : undefined;
   const currentUser = await getCurrentUser();
 
-  return <AuthForm mode="login" initialNext={next} currentUser={currentUser} />;
+  return (
+    <AuthForm
+      mode="login"
+      initialNext={next}
+      initialError={err}
+      currentUser={currentUser}
+    />
+  );
 }

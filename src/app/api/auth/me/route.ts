@@ -1,9 +1,20 @@
 import { NextResponse } from "next/server";
-import { getCurrentUser, noStoreHeaders } from "@/lib/auth-store";
+import { getCurrentAuthSession } from "@/lib/auth-store";
+import { noStoreHeaders } from "@/lib/supabase/config";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const user = await getCurrentUser();
-  return NextResponse.json({ user }, { status: 200, headers: noStoreHeaders() });
+  const session = await getCurrentAuthSession();
+  if (!session || session.user.accountStatus === "suspended") {
+    return NextResponse.json(
+      { user: null, suspended: session?.user.accountStatus === "suspended" },
+      { status: 200, headers: noStoreHeaders() }
+    );
+  }
+
+  return NextResponse.json(
+    { user: session.user, aal: session.aal },
+    { status: 200, headers: noStoreHeaders() }
+  );
 }

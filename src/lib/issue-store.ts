@@ -7,6 +7,7 @@ import type {
   IssueActor,
   IssueCategory,
   IssueEvent,
+  IssueModerationStatus,
   IssueStatus,
   IssueVote,
   MapPosition,
@@ -1028,7 +1029,7 @@ export async function confirmIssue(
   user: PublicUser,
   note?: string
 ): Promise<{ issue: Issue; alreadyVoted: boolean; forbidden?: string } | null> {
-  return withIssueStore<{ issue: Issue; alreadyVoted: boolean; forbidden?: string } | null>((store, notices) => {
+  return withIssueStore<{ issue: Issue; alreadyVoted: boolean; forbidden?: string } | null>((store) => {
     const base = findIssueIn(store, id);
     if (!base) return null;
 
@@ -1076,7 +1077,7 @@ export async function confirmIssue(
 }
 
 export async function unconfirmIssue(id: string, user: PublicUser): Promise<Issue | null> {
-  return withIssueStore<Issue | null>((store, notices) => {
+  return withIssueStore<Issue | null>((store) => {
     const base = findIssueIn(store, id);
     if (!base) return null;
 
@@ -1928,7 +1929,7 @@ export async function moderateEvidence(
     reason: string;
   }
 ): Promise<{ ok: true; evidence: Evidence } | MutationError> {
-  return withIssueStore<{ ok: true; evidence: Evidence } | MutationError>((store, notices) => {
+  return withIssueStore<{ ok: true; evidence: Evidence } | MutationError>((store) => {
     const existing = findEvidenceIn(store, evidenceId);
     if (!existing) {
       return { ok: false, status: 404, error: `Unknown evidence "${evidenceId}".` };
@@ -2006,5 +2007,106 @@ export async function moderateEvidence(
     }
 
     return { ok: true, evidence: updatedEvidence };
+  });
+}
+
+/**
+ * Administrative moderation action (spam/duplicate/flagged/archived/restore or
+ * department jurisdiction routing). Strictly separate from Civic Verifier certification
+ * and Municipal Official repair transitions.
+ */
+export async function moderateIssueByAdmin(
+  id: string,
+  adminUser: PublicUser,
+  payload: {
+    moderationStatus?: IssueModerationStatus;
+    departmentId?: string;
+    duplicateOfIssueId?: string;
+    reason: string;
+    expectedVersion?: number;
+  }
+): Promise<IssueMutationSuccess | MutationError> {
+  return withIssueStore<IssueMutationSuccess | MutationError>((store) => {
+    const base = findIssueIn(store, id);
+    if (!base) return { ok: false, status: 404, error: `Unknown issue "${id}".` };
+
+    const perm = canUserPerform(adminUser, "moderate_issues", { issue: base });
+    if (!perm.allowed) {
+      return { ok: false, status: 403, error: perm.reason ?? "Forbidden." };
+    }
+
+    const stale = checkVersion(base, payload.expectedVersion);
+    if (stale) return stale;
+
+    const reason = payload.reason.trim();
+    if (reason.length < 5) {
+      return {
+        ok: false,
+        status: 422,
+        error: "Provide an administrative moderation reason (at least 5 characters).",
+      };
+    }
+
+    const nextModStatus: IssueModerationStatus =
+      payload.moderationStatus ?? base.moderation?.status ?? "active";
+    const nextDept = payload.departmentId
+      ? getDepartment(payload.departmentId)
+      : undefined;
+
+    if (payload.departmentId && !nextDept) {
+      return { ok: false, status: 422, error: "Invalid municipal department ID." };
+    }
+
+    const today = new Date().toISOString().slice(0, 10);
+    const changes: string[] = [];
+    if (payload.moderationStatus && payload.moderationStatus !== (base.moderation?.status ?? "active")) {
+      changes.push(`moderation status → ${payload.moderationStatus}`);
+    }
+    if (nextDept && nextDept.id !== base.departmentId) {
+      changes.push(`department → ${nextDept.shortName}`);
+    }
+
+    const updated: Issue = {
+      ...base,
+      version: (base.version ?? 1) + 1,
+      updatedAt: today,
+      ...(nextDept ? { departmentId: nextDept.id } : {}),
+      ...(payload.moderationStatus
+        ? {
+            moderation: {
+              status: nextModStatus,
+              moderatedBy: toUserRef(adminUser),
+              moderatedAt: today,
+              reason,
+              ...(payload.duplicateOfIssueId ? { duplicateOfIssueId: payload.duplicateOfIssueId } : {}),
+            },
+          }
+        : {}),
+      history: [
+        ...base.history,
+        makeHistoryEvent(
+          base,
+          adminUser,
+          base.status,
+          `Admin moderation (${changes.join(", ") || "reviewed"}): ${reason}`
+        ),
+      ],
+      accountabilityTimeline: [
+        ...(base.accountabilityTimeline ?? []),
+        makeAccountabilityEvent(
+          base,
+          adminUser,
+          "status_changed",
+          `Administrative moderation (${changes.join(", ") || "reviewed"}): ${reason}`,
+          {
+            previousValue: base.moderation?.status ?? "active",
+            newValue: nextModStatus,
+          }
+        ),
+      ],
+    };
+
+    saveUpdatedIssueIn(store, updated);
+    return { ok: true, issue: updated };
   });
 }

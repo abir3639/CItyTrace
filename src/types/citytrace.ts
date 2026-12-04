@@ -115,12 +115,15 @@ export type IssueActor =
 /* Accounts & civic attribution                                        */
 /* ------------------------------------------------------------------ */
 
-export type UserRole = "citizen" | "verifier" | "official";
+export type UserRole = "citizen" | "verifier" | "official" | "admin";
+
+export type AccountStatus = "active" | "suspended";
 
 export const USER_ROLE_LABELS: Record<UserRole, string> = {
   citizen: "Citizen",
   verifier: "Civic Verifier",
-  official: "Municipal Official",
+  official: "Government Official",
+  admin: "Administrator",
 };
 
 export interface PublicUser {
@@ -130,8 +133,14 @@ export interface PublicUser {
   role: UserRole;
   sectorId: string;
   departmentId?: string;
+  designation?: string;
+  ward?: string;
+  avatarUrl?: string;
   initials: string;
   avatarColor: string;
+  accountStatus: AccountStatus;
+  emailVerified?: boolean;
+  mfaEnabled?: boolean;
   joinedAt: string;
 }
 
@@ -143,6 +152,55 @@ export interface UserRef {
   avatarColor: string;
   sectorId?: string;
   departmentId?: string;
+}
+
+export type RoleRequestStatus = "pending" | "approved" | "rejected" | "withdrawn";
+
+export interface RoleRequest {
+  id: string;
+  userId: string;
+  applicantName?: string;
+  applicantEmail?: string;
+  requestedRole: "verifier" | "official";
+  requestedDepartment?: string;
+  designation?: string;
+  justification: string;
+  supportingInfo?: string;
+  supportingDocPath?: string;
+  status: RoleRequestStatus;
+  createdAt: string;
+  reviewedAt?: string;
+  reviewedBy?: string;
+  reviewerName?: string;
+  decisionNotes?: string;
+}
+
+export interface AdminAuditLog {
+  id: string;
+  adminId: string;
+  adminName?: string;
+  action: string;
+  targetType: string;
+  targetId: string;
+  previousValues?: Record<string, unknown> | null;
+  newValues?: Record<string, unknown> | null;
+  reason?: string | null;
+  createdAt: string;
+}
+
+export type IssueModerationStatus =
+  | "active"
+  | "flagged"
+  | "spam"
+  | "duplicate"
+  | "archived";
+
+export interface IssueModerationRecord {
+  status: IssueModerationStatus;
+  moderatedBy: UserRef;
+  moderatedAt: string;
+  reason: string;
+  duplicateOfIssueId?: string;
 }
 
 export interface IssueVote {
@@ -326,6 +384,7 @@ export interface Issue {
   resolutionVerification?: "verified" | "legacy_unverified";
   recurrenceRequests?: RecurrenceRequest[];
   accountabilityTimeline?: AccountabilityEvent[];
+  moderation?: IssueModerationRecord;
 }
 
 /* ------------------------------------------------------------------ */

@@ -252,6 +252,52 @@ export default function RoleActionCentre({
       },
     ];
     priorityIssues = [...awaitingVerify, ...pendingRecurrence, ...awaitingReview].slice(0, 3);
+  } else if (user.role === "admin") {
+    const flaggedCount = issues.filter(
+      (i) => i.moderation && i.moderation.status !== "active"
+    ).length;
+    const openReports = issues.filter((i) => i.status !== "resolved").length;
+    const verifiedFixed = issues.filter(
+      (i) => i.status === "resolved" && i.resolutionVerification === "verified"
+    ).length;
+
+    title = "Administrator Governance Console";
+    subtitle = "Manage users, approve elevated roles, moderate flagged reports, and review audit logs.";
+    tiles = [
+      {
+        label: "Admin Dashboard",
+        count: issues.length,
+        sub: "Open /admin Console",
+        href: "/admin",
+        icon: ShieldCheck,
+        highlight: "danger",
+      },
+      {
+        label: "Open Civic Queue",
+        count: openReports,
+        sub: "Active citizen reports",
+        href: "/civic-issues",
+        icon: AlertTriangle,
+        highlight: "warn",
+      },
+      {
+        label: "Moderated Reports",
+        count: flaggedCount,
+        sub: "Flagged / archived records",
+        href: "/admin",
+        icon: Flag,
+        highlight: "purple",
+      },
+      {
+        label: "Verified Repairs",
+        count: verifiedFixed,
+        sub: "Independently certified",
+        href: "/civic-issues?status=resolved",
+        icon: CheckCircle2,
+        highlight: "ok",
+      },
+    ];
+    priorityIssues = issues.filter((i) => i.status !== "resolved").slice(0, 3);
   } else {
     const dept = getDepartment(user.departmentId);
     const deptIssues = issues.filter(

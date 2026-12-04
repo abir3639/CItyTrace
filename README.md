@@ -26,20 +26,18 @@ cp .env.example .env.local
 Without a key the product is fully functional: the AI layer falls back to the
 deterministic rules engine, and the UI labels which engine produced each answer.
 
-### Persistence (required for any hosted deployment)
+### Persistence, Authentication & RBAC (Supabase + SSR)
 
-Citizen reports, status changes, evidence, watchlists and notifications are kept
-in Supabase (Postgres + Storage), so they survive serverless cold starts and are
-shared by every user. Without Supabase credentials the app falls back to local
-temp files — fine for `npm run dev` or an offline laptop demo, but data is lost
-on Vercel.
+Citizen reports, status transitions, user profiles, role applications, and immutable admin audit logs are backed by **Supabase Postgres, Auth (`@supabase/ssr`), and Storage**.
 
-1. Create a Supabase project (free tier) and run [`supabase/setup.sql`](supabase/setup.sql)
-   in its SQL Editor. It creates the `app_state` table and the `issue-photos` bucket.
-2. In `.env.local` (and in Vercel → Environment Variables), set:
-   - `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` — Settings → API. Server-only; never commit.
-   - `CITYTRACE_AUTH_SECRET` — signs session cookies (`openssl rand -base64 32`).
-     **Required on Vercel**: sign-in refuses to run there without it.
+In production (`NODE_ENV=production` or `VERCEL=1`), persistence is **fail-closed** — CITYTRACE never falls back silently to temporary server files (`/tmp`) on Vercel.
+
+1. Apply the non-destructive migrations in [`supabase/migrations/`](supabase/migrations) (or [`supabase/migrations_consolidated.sql`](supabase/migrations_consolidated.sql)) in the Supabase SQL Editor. This preserves existing `public.app_state` and `issue-photos` data while adding `profiles`, `role_requests`, `admin_audit_logs`, and transactional RPCs.
+2. In `.env.local` (and **Vercel → Environment Variables**), configure:
+   - `NEXT_PUBLIC_SUPABASE_URL` & `NEXT_PUBLIC_SUPABASE_ANON_KEY` (or `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`)
+   - `NEXT_PUBLIC_SITE_URL` (`https://citytrace-nine.vercel.app` in prod, `http://localhost:3000` locally)
+   - `SUPABASE_URL` & `SUPABASE_SERVICE_ROLE_KEY` — **Server-only**; never expose in client bundles or commits.
+3. Configure Supabase Auth Redirect URLs and bootstrap your first administrator via `node scripts/bootstrap-admin.mjs`. See [`docs/PRODUCTION_DEPLOYMENT.md`](docs/PRODUCTION_DEPLOYMENT.md) for the complete deployment and verification runbook.
 
 Photos are resized in the browser (max 1600 px JPEG), which also strips GPS
 location and other metadata, then validated by file signature on the server
@@ -84,13 +82,19 @@ npm run reset:demo
 | `/public-projects/[id]` | Project ledger: budget position, milestone schedule, evidence, linked issues |
 | `/money-tracker` | Allocated / reported / verified spend with interactive charts |
 | `/ai-investigation` | City-wide anomaly sweep, civic Q&A, deep-dive investigations |
+| `/login`, `/register`, `/forgot-password`, `/reset-password` | Supabase Auth email/password flows & verification |
+| `/profile` | Authenticated profile editor, watchlist & role-elevation application |
+| `/admin/login`, `/admin` | Administrator portal (TOTP MFA, user directory, role approvals, moderation, audit logs, health probes) |
 
 ## API
 
 | Route | Purpose |
 | --- | --- |
 | `POST /api/issues` | File a citizen report |
-| `PATCH /api/issues/[id]` | Change status (appends to permanent history) |
+| `PATCH /api/issues/[id]` | Role-enforced workflow & accountability transitions |
+| `POST /api/auth/*`, `PATCH /api/profile` | Supabase Auth lifecycle & user profile updates |
+| `GET/POST /api/role-requests` | Role elevation applications (`verifier` / `official`) |
+| `GET/POST/PATCH /api/admin/*` | MFA-enforced Admin Console APIs (users, approvals, moderation, audit logs, health) |
 | `POST /api/ask` | Answer a civic question from the dataset |
 | `POST /api/investigate` | Generate an evidence-bound investigation report |
 
@@ -141,6 +145,7 @@ npm run build       # production build
 npm run start       # serve the production build
 npm run lint        # ESLint (Next 16 removed `next lint`)
 npm run typecheck   # tsc --noEmit
+npm run test:security # Static, SQL RLS/RPC, and live HTTP RBAC/security tests
 npm run check:links # crawl the running app for broken internal links
 npm run reset:demo  # clear reports, status changes, notifications and photos
                     # (local temp files + Supabase from .env.local)

@@ -10,12 +10,14 @@
     "typecheck": "tsc --noEmit",
     "check:links": "node scripts/check-links.mjs",
     "reset:demo": "node scripts/reset-demo-store.mjs",
-    "test:governance": "node scripts/test-governance.mjs"
+    "test:governance": "node scripts/test-governance.mjs",
+    "test:security": "node scripts/test-security-rbac.mjs"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",
     "@react-three/drei": "^10.0.0",
     "@react-three/fiber": "^9.8.2",
+    "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.119.2",
     "lucide-react": "^0.511.0",
     "maplibre-gl": "^5.24.1",
