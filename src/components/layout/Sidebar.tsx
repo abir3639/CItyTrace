@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LogIn, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { LogIn, PanelLeftClose, PanelLeftOpen, Shield } from "lucide-react";
 import { NAV_ITEMS } from "@/lib/navigation";
 import { DemoBadge } from "@/components/ui/Badge";
 import { UserAvatar } from "@/components/ui/UserAvatar";
@@ -196,6 +196,38 @@ export default function Sidebar({
               </li>
             );
           })}
+          {currentUser?.role === "admin" ? (
+            <li>
+              <Link
+                href="/admin"
+                onClick={onNavigate}
+                aria-current={pathname.startsWith("/admin") ? "page" : undefined}
+                title={isVisuallyCollapsed ? "Admin Console" : undefined}
+                className={[
+                  "group flex items-center gap-3 overflow-hidden rounded-xl py-2.5 pl-[17px] pr-3 text-[13.5px] transition-all duration-150 active:scale-[0.98]",
+                  pathname.startsWith("/admin")
+                    ? "bg-[#FF3B30]/[0.12] font-semibold text-[#C9241B] ring-1 ring-[#FF3B30]/20"
+                    : "font-medium text-[#1D1D1F]/85 hover:bg-white/55 hover:text-[#1D1D1F]",
+                ].join(" ")}
+              >
+                <Shield
+                  strokeWidth={pathname.startsWith("/admin") ? 2 : 1.75}
+                  className={`h-[18px] w-[18px] shrink-0 ${
+                    pathname.startsWith("/admin")
+                      ? "text-[#C9241B]"
+                      : "text-[#525257] group-hover:text-[#1D1D1F]"
+                  }`}
+                />
+                <span
+                  className={`whitespace-nowrap transition-opacity duration-200 motion-reduce:transition-none ${
+                    isVisuallyCollapsed ? "lg:opacity-0" : "opacity-100"
+                  }`}
+                >
+                  Admin Console
+                </span>
+              </Link>
+            </li>
+          ) : null}
         </ul>
       </nav>
 
@@ -208,7 +240,7 @@ export default function Sidebar({
         >
           <div className="overflow-hidden">
             <div className="px-1 pb-2.5 whitespace-nowrap">
-              <DemoBadge label="Demo mode · simulated" />
+              <DemoBadge label="Civic Accountability · Dhaka" />
             </div>
           </div>
         </div>

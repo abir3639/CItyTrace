@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth-store";
+import { DatabaseUnavailableError } from "@/lib/db";
 import {
   confirmIssue,
   extendIssueDeadline,
@@ -13,11 +14,17 @@ import {
   unconfirmIssue,
 } from "@/lib/issue-store";
 import { photoFromBody } from "@/lib/photos";
+import { assertSameOrigin } from "@/lib/security";
 
 export async function PATCH(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
+  const csrf = assertSameOrigin(request);
+  if (!csrf.ok) {
+    return NextResponse.json({ error: csrf.reason }, { status: 403 });
+  }
+
   const user = await getCurrentUser();
   if (!user) {
     return NextResponse.json(
@@ -27,9 +34,6 @@ export async function PATCH(
   }
 
   const { id } = await context.params;
-  if (!(await findIssue(id))) {
-    return NextResponse.json({ error: `Unknown issue "${id}".` }, { status: 404 });
-  }
 
   let body: Record<string, unknown>;
   try {
@@ -42,6 +46,11 @@ export async function PATCH(
   const note = typeof body.note === "string" ? body.note.slice(0, 600) : "";
   const expectedVersion =
     typeof body.expectedVersion === "number" ? body.expectedVersion : undefined;
+
+  try {
+    if (!(await findIssue(id))) {
+      return NextResponse.json({ error: `Unknown issue "${id}".` }, { status: 404 });
+    }
 
   if (action === "confirm") {
     const result = await confirmIssue(id, user, note);
@@ -202,4 +211,13 @@ export async function PATCH(
     },
     { status: 422 }
   );
+  } catch (err) {
+    if (err instanceof DatabaseUnavailableError) {
+      return NextResponse.json(
+        { error: "Civic database temporarily unavailable. Please retry in a moment." },
+        { status: 503 }
+      );
+    }
+    throw err;
+  }
 }

@@ -8,8 +8,8 @@ import type {
 } from "@/types/citytrace";
 
 /**
- * Centralized role-based permission system & formal issue state machine.
- * Shared across API route handlers, server store mutations, and UI controls.
+ * Centralized Role-Based Access Control (RBAC) & Formal Issue State Machine.
+ * Enforced on both server API mutations and client UI controls.
  */
 
 export type PermissionAction =
@@ -17,6 +17,7 @@ export type PermissionAction =
   | "vote_issue"
   | "follow_entity"
   | "submit_recurrence"
+  | "request_role_elevation"
   | "review_issue"
   | "start_repair"
   | "update_deadline"
@@ -25,7 +26,13 @@ export type PermissionAction =
   | "review_recurrence"
   | "verify_evidence"
   | "flag_evidence"
-  | "revoke_evidence";
+  | "revoke_evidence"
+  | "access_admin"
+  | "manage_users"
+  | "review_role_requests"
+  | "moderate_issues"
+  | "view_audit_logs"
+  | "view_system_health";
 
 export interface PermissionContext {
   issue?: Issue;
@@ -83,12 +90,29 @@ export function canUserPerform(
   if (!user) {
     return {
       allowed: false,
-      reason: "Sign in to perform civic actions.",
+      reason: "Sign in with a verified CityTrace account to perform this action.",
+    };
+  }
+
+  if (user.accountStatus === "suspended") {
+    return {
+      allowed: false,
+      reason:
+        "This account is suspended and cannot perform protected platform actions.",
     };
   }
 
   switch (action) {
     case "follow_entity":
+      return { allowed: true };
+
+    case "request_role_elevation":
+      if (user.role === "admin") {
+        return {
+          allowed: false,
+          reason: "Administrator accounts do not apply through the role elevation queue.",
+        };
+      }
       return { allowed: true };
 
     case "report_issue":
@@ -97,7 +121,7 @@ export function canUserPerform(
           allowed: false,
           requiredRole: "citizen",
           reason:
-            "Municipal Officials cannot file citizen complaints under official credentials. Switch to Citizen mode to report a resident issue.",
+            "Government Official accounts cannot file citizen complaints under official credentials.",
         };
       }
       return { allowed: true };
@@ -108,7 +132,7 @@ export function canUserPerform(
           allowed: false,
           requiredRole: "citizen",
           reason:
-            "Citizen confirmation voting is disabled for Municipal Official accounts to prevent self-endorsement of departmental issues.",
+            "Citizen confirmation voting is disabled for Government Official accounts to prevent self-endorsement.",
         };
       }
       return { allowed: true };
@@ -119,7 +143,7 @@ export function canUserPerform(
           allowed: false,
           requiredRole: "citizen",
           reason:
-            "Only Citizens or independent Verifiers can submit a post-resolution recurrence report.",
+            "Only Citizens or Civic Verifiers can submit a post-resolution recurrence report.",
         };
       }
       if (ctx.issue && ctx.issue.status !== "resolved") {
@@ -136,7 +160,7 @@ export function canUserPerform(
           allowed: false,
           requiredRole: "verifier",
           reason:
-            "Only Civic Verifiers can review incoming reports and move them to Under Review.",
+            "Only approved Civic Verifiers can review incoming reports and move them to Under Review.",
         };
       }
       if (ctx.issue && ctx.issue.status !== "reported") {
@@ -155,7 +179,7 @@ export function canUserPerform(
           allowed: false,
           requiredRole: "official",
           reason:
-            "Only authorized Municipal Officials can assign teams, manage repair deadlines, and submit completed work.",
+            "Only authorized Government Officials can assign teams, manage deadlines, and submit repairs.",
         };
       }
       const requiredDept =
@@ -265,6 +289,21 @@ export function canUserPerform(
           allowed: false,
           reason:
             "Self-verification blocked: a Verifier cannot verify or moderate their own uploaded evidence.",
+        };
+      }
+      return { allowed: true };
+
+    case "access_admin":
+    case "manage_users":
+    case "review_role_requests":
+    case "moderate_issues":
+    case "view_audit_logs":
+    case "view_system_health":
+      if (user.role !== "admin") {
+        return {
+          allowed: false,
+          requiredRole: "admin",
+          reason: "Administrator authorization required.",
         };
       }
       return { allowed: true };

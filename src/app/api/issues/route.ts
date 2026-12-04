@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import { SECTORS } from "@/data";
 import { getCurrentUser } from "@/lib/auth-store";
+import { DatabaseUnavailableError } from "@/lib/db";
 import { createIssue } from "@/lib/issue-store";
 import { canUserPerform } from "@/lib/permissions";
 import { PhotoError, parsePhoto, storePhoto } from "@/lib/photos";
+import { assertSameOrigin } from "@/lib/security";
 import { ISSUE_CATEGORIES, type IssueCategory, type MapPosition } from "@/types/citytrace";
 
 interface Body {
@@ -22,6 +24,11 @@ function asTrimmedString(value: unknown, max: number): string {
 }
 
 export async function POST(request: Request) {
+  const csrf = assertSameOrigin(request);
+  if (!csrf.ok) {
+    return NextResponse.json({ error: csrf.reason }, { status: 403 });
+  }
+
   const user = await getCurrentUser();
   if (!user) {
     return NextResponse.json(
@@ -107,19 +114,29 @@ export async function POST(request: Request) {
     }
   }
 
-  const issue = await createIssue(
-    {
-      title,
-      category,
-      description,
-      location,
-      sectorId,
-      ...(locationKey ? { locationKey } : {}),
-      ...(coordinates ? { coordinates } : {}),
-      photoDataUrl,
-    },
-    user
-  );
+  try {
+    const issue = await createIssue(
+      {
+        title,
+        category,
+        description,
+        location,
+        sectorId,
+        ...(locationKey ? { locationKey } : {}),
+        ...(coordinates ? { coordinates } : {}),
+        photoDataUrl,
+      },
+      user
+    );
 
-  return NextResponse.json({ issue }, { status: 201 });
+    return NextResponse.json({ issue }, { status: 201 });
+  } catch (err) {
+    if (err instanceof DatabaseUnavailableError) {
+      return NextResponse.json(
+        { error: "Civic database temporarily unavailable. Please retry in a moment." },
+        { status: 503 }
+      );
+    }
+    throw err;
+  }
 }

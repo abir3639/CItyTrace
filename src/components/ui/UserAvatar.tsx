@@ -37,6 +37,7 @@ const ROLE_STYLES: Record<UserRole, string> = {
   citizen: "border-[#007AFF]/20 bg-[#007AFF]/[0.08] text-[#0055CC]",
   verifier: "border-[#AF52DE]/25 bg-[#AF52DE]/[0.10] text-[#7C3AED]",
   official: "border-[#FF9500]/25 bg-[#FF9500]/[0.10] text-[#B25000]",
+  admin: "border-[#FF3B30]/25 bg-[#FF3B30]/[0.08] text-[#C9241B]",
 };
 
 export function RolePill({

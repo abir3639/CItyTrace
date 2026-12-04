@@ -20,12 +20,14 @@ import { EmptyState, StatCard } from "@/components/ui/Data";
 import { RolePill, UserAvatar } from "@/components/ui/UserAvatar";
 import SignOutButton from "@/components/auth/SignOutButton";
 import FollowButton from "@/components/governance/FollowButton";
+import ProfileEditorAndRoleRequest from "@/components/profile/ProfileEditorAndRoleRequest";
 import { PROJECTS, SECTORS, getSector } from "@/data";
 import { getCurrentUser } from "@/lib/auth-store";
 import { getDepartment } from "@/lib/departments";
 import { getUserWatchlist } from "@/lib/governance-store";
 import { listIssues } from "@/lib/issue-store";
 import { canUserPerform } from "@/lib/permissions";
+import { listUserRoleRequests } from "@/lib/role-requests";
 import { ISSUE_STATUS_LABELS, type Issue, type IssueEvent } from "@/types/citytrace";
 import { TONES, formatDate, issueStatusTone } from "@/utils/formatters";
 
@@ -119,6 +121,7 @@ export default async function ProfilePage() {
   const sector = getSector(user.sectorId);
   const dept = getDepartment(user.departmentId);
   const watchlist = await getUserWatchlist(user.id);
+  const roleRequests = await listUserRoleRequests(user.id);
   const canReport = canUserPerform(user, "report_issue").allowed;
   const followedIssues = issues.filter((i) => watchlist.issues.includes(i.id));
   const followedProjects = PROJECTS.filter((p) => watchlist.projects.includes(p.id));
@@ -226,6 +229,9 @@ export default async function ProfilePage() {
           icon={<Clock className="h-4 w-4" />}
         />
       </div>
+
+      {/* Profile Settings & Role Application */}
+      <ProfileEditorAndRoleRequest user={user} initialRequests={roleRequests} />
 
       {/* Complaints + Votes */}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">

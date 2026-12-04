@@ -9,6 +9,7 @@ import {
   Loader2,
   LogIn,
   PlusCircle,
+  ShieldCheck,
   Sparkles,
   UserCheck,
   UserPlus,
@@ -230,6 +231,16 @@ export default function SessionMenu({
               >
                 <UserCheck className="h-4 w-4 text-[#007AFF]" />
                 My Civic Profile &amp; Watchlist
+              </Link>
+            ) : null}
+            {user?.role === "admin" ? (
+              <Link
+                href="/admin"
+                onClick={() => setOpen(false)}
+                className="flex items-center gap-2.5 rounded-[12px] px-2.5 py-1.5 text-[12.5px] font-medium text-rose-700 transition-colors hover:bg-rose-500/[0.08]"
+              >
+                <ShieldCheck className="h-4 w-4 text-rose-600" />
+                Admin Console
               </Link>
             ) : null}
             <Link

@@ -97,7 +97,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
         </div>
 
         <footer className="pt-2 text-center text-[12px] text-[#86868B]">
-          Simulated demonstration environment · Passwords are hashed locally with scrypt.
+          Protected by Supabase Authentication &amp; Role-Based Access Control.
         </footer>
       </div>
     </div>

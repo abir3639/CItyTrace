@@ -1,11 +1,18 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth-store";
+import { DatabaseUnavailableError } from "@/lib/db";
 import { moderateEvidence } from "@/lib/issue-store";
+import { assertSameOrigin } from "@/lib/security";
 
 export async function POST(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
+  const csrf = assertSameOrigin(request);
+  if (!csrf.ok) {
+    return NextResponse.json({ error: csrf.reason }, { status: 403 });
+  }
+
   const user = await getCurrentUser();
   if (!user) {
     return NextResponse.json(
@@ -35,10 +42,20 @@ export async function POST(
   }
 
   const reason = typeof body.reason === "string" ? body.reason : "";
-  const result = await moderateEvidence(id, user, { action, reason });
-  if (!result.ok) {
-    return NextResponse.json({ error: result.error }, { status: result.status });
-  }
+  try {
+    const result = await moderateEvidence(id, user, { action, reason });
+    if (!result.ok) {
+      return NextResponse.json({ error: result.error }, { status: result.status });
+    }
 
-  return NextResponse.json({ evidence: result.evidence }, { status: 200 });
+    return NextResponse.json({ evidence: result.evidence }, { status: 200 });
+  } catch (err) {
+    if (err instanceof DatabaseUnavailableError) {
+      return NextResponse.json(
+        { error: "Database temporarily unavailable. Please retry." },
+        { status: 503 }
+      );
+    }
+    throw err;
+  }
 }

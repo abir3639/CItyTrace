@@ -6,7 +6,9 @@ import { ArrowRight, Loader2, Lock, LogIn } from "lucide-react";
 import { USER_ROLE_LABELS, type UserRole } from "@/types/citytrace";
 import { getDepartment } from "@/lib/departments";
 
-const DEMO_TARGET_BY_ROLE: Record<UserRole, { userId: string; label: string }> = {
+const DEMO_TARGET_BY_ROLE: Partial<
+  Record<UserRole, { userId: string; label: string }>
+> = {
   citizen: { userId: "USR-001", label: "Citizen Demo (Farhana Rahman)" },
   verifier: { userId: "USR-003", label: "Verifier Demo (Nusrat Jahan)" },
   official: { userId: "USR-004", label: "Official Demo (Engr. Mahmudul)" },
@@ -16,6 +18,7 @@ const ROLE_ACCENT: Record<UserRole, string> = {
   citizen: "border-[#007AFF]/20 bg-[#007AFF]/[0.06]",
   verifier: "border-[#AF52DE]/25 bg-[#AF52DE]/[0.07]",
   official: "border-[#FF9500]/25 bg-[#FF9500]/[0.08]",
+  admin: "border-[#FF3B30]/25 bg-[#FF3B30]/[0.07]",
 };
 
 export default function PermissionLockBanner({
@@ -23,7 +26,7 @@ export default function PermissionLockBanner({
   reason,
   requiredRole,
   requiredDepartmentId,
-  demoEnabled = true,
+  demoEnabled = false,
   loginNext,
   isGuest = false,
 }: {

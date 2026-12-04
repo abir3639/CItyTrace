@@ -1,32 +1,36 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { isProductionRuntime } from "./supabase/config";
+import { createSupabaseAdminClient } from "./supabase/server";
 
 /**
  * Runtime state persistence.
  *
- * Each runtime store (issues, governance) is saved as one JSON value in the
- * Supabase `app_state` table, keyed by store name. When SUPABASE_URL and
- * SUPABASE_SERVICE_ROLE_KEY are not set (offline dev, laptop demo backup), it
- * falls back to the original OS temp-directory JSON files, so
- * `npm run reset:demo` keeps working locally.
+ * Authoritative runtime stores (`issues`, `governance`) live in the Supabase
+ * `app_state` table with optimistic version locking (`version = version + 1`).
  *
- * Server-only — the service role key bypasses row-level security. Never import
- * this from a client component.
+ * Production hardening:
+ * - Never silently falls back to OS temp JSON files in production (`NODE_ENV=production` or `VERCEL=1`).
+ * - If Supabase credentials are missing or unreachable in production, throws
+ *   `DatabaseUnavailableError` so API routes return a clear HTTP 503 retryable error
+ *   and never pretend a write succeeded.
+ * - Offline temp files remain available only during explicit local non-Supabase development.
  */
 
-const url = process.env.SUPABASE_URL;
-const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+export class DatabaseUnavailableError extends Error {
+  readonly status = 503;
+  constructor(message = "Database service is temporarily unavailable. Please try again.") {
+    super(message);
+    this.name = "DatabaseUnavailableError";
+  }
+}
 
-export const supabase =
-  url && serviceKey
-    ? createClient(url, serviceKey, { auth: { persistSession: false } })
-    : null;
+export const supabase: SupabaseClient | null = createSupabaseAdminClient();
 
 const MAX_SAVE_ATTEMPTS = 10;
 
-/** Short random pause before a retry, growing with each attempt, so colliding requests spread out. */
 function backoff(attempt: number): Promise<void> {
   const ms = Math.min(400, 15 * 2 ** attempt) * (0.5 + Math.random());
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -36,13 +40,30 @@ function localFile(key: string): string {
   return path.join(os.tmpdir(), `citytrace-runtime-${key}.json`);
 }
 
-interface Loaded<T> {
+function allowLocalFileFallback(): boolean {
+  return !isProductionRuntime();
+}
+
+export interface Loaded<T> {
   data: T;
   version: number;
+  updatedAt?: string;
+}
+
+function requireClientOrDevFallback(): SupabaseClient | null {
+  const client = createSupabaseAdminClient();
+  if (client) return client;
+  if (!allowLocalFileFallback()) {
+    throw new DatabaseUnavailableError(
+      "Persistent database storage is not configured on this server."
+    );
+  }
+  return null;
 }
 
 async function load<T>(key: string, empty: T): Promise<Loaded<T>> {
-  if (!supabase) {
+  const client = requireClientOrDevFallback();
+  if (!client) {
     try {
       const raw = fs.readFileSync(localFile(key), "utf8");
       return { data: JSON.parse(raw) as T, version: 0 };
@@ -51,22 +72,33 @@ async function load<T>(key: string, empty: T): Promise<Loaded<T>> {
     }
   }
 
-  const { data, error } = await supabase
+  const { data, error } = await client
     .from("app_state")
-    .select("data, version")
+    .select("data, version, updated_at")
     .eq("key", key)
     .maybeSingle();
-  if (error) throw error;
+
+  if (error) {
+    console.error(`[db] Failed to read app_state.${key}:`, error.code, error.message);
+    throw new DatabaseUnavailableError(
+      "Could not reach persistent database storage. Please retry shortly."
+    );
+  }
+
   if (!data) {
-    throw new Error(
-      `Missing app_state row "${key}" — run the setup SQL in Supabase first.`
+    throw new DatabaseUnavailableError(
+      `Missing app_state row "${key}" — run the Supabase SQL migration first.`
     );
   }
 
   const value = data.data as T | null;
   const isEmpty =
     !value || (typeof value === "object" && Object.keys(value).length === 0);
-  return { data: isEmpty ? empty : value, version: data.version ?? 0 };
+  return {
+    data: isEmpty ? empty : value,
+    version: data.version ?? 0,
+    updatedAt: typeof data.updated_at === "string" ? data.updated_at : undefined,
+  };
 }
 
 /** Read a store. Returns `empty` if nothing has been saved yet. */
@@ -74,35 +106,36 @@ export async function readState<T>(key: string, empty: T): Promise<T> {
   return (await load(key, empty)).data;
 }
 
+/** Read a store alongside version & timestamp metadata for health inspection. */
+export async function readStateWithMeta<T>(key: string, empty: T): Promise<Loaded<T>> {
+  return load(key, empty);
+}
+
 /**
- * Read a store, change it with `mutate`, and save it.
- *
- * Saves use an optimistic version check: if another request saved in between,
- * the store is reloaded and `mutate` runs again on the fresh copy, so two
- * simultaneous changes cannot overwrite each other. Because `mutate` may run
- * more than once, it must only change `store` and return a value — no other
- * side effects (notifications, network calls) inside it.
+ * Read a store, change it with `mutate`, and save it atomically using optimistic concurrency.
  */
 export async function updateState<T, R>(
   key: string,
   empty: T,
   mutate: (store: T) => R
 ): Promise<R> {
+  const client = requireClientOrDevFallback();
+
   for (let attempt = 0; attempt < MAX_SAVE_ATTEMPTS; attempt += 1) {
     if (attempt > 0) await backoff(attempt);
     const { data, version } = await load(key, empty);
     const before = JSON.stringify(data);
     const result = mutate(data);
 
-    // Nothing changed (e.g. a forbidden or not-found request): skip the save.
+    // Nothing changed (e.g. forbidden or not-found): skip DB write.
     if (JSON.stringify(data) === before) return result;
 
-    if (!supabase) {
+    if (!client) {
       fs.writeFileSync(localFile(key), JSON.stringify(data, null, 2), "utf8");
       return result;
     }
 
-    const { data: saved, error } = await supabase
+    const { data: saved, error } = await client
       .from("app_state")
       .update({
         data,
@@ -112,9 +145,20 @@ export async function updateState<T, R>(
       .eq("key", key)
       .eq("version", version)
       .select("key");
-    if (error) throw error;
-    if (saved && saved.length > 0) return result;
+
+    if (error) {
+      console.error(`[db] Failed to update app_state.${key}:`, error.code, error.message);
+      throw new DatabaseUnavailableError(
+        "Database write failed cleanly; your changes were not saved. Please retry."
+      );
+    }
+
+    if (saved && saved.length > 0) {
+      return result;
+    }
   }
 
-  throw new Error(`Could not save "${key}" — too many simultaneous edits.`);
+  throw new Error(
+    `Could not save "${key}" due to concurrent updates. Please refresh and try again.`
+  );
 }
